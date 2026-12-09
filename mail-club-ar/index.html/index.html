@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Sticker Club AR</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: sans-serif; }
+    #start-overlay {
+      position: fixed; inset: 0; z-index: 999;
+      background: rgba(15, 15, 20, 0.92); color: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+    }
+    #start-btn {
+      margin-top: 20px; padding: 16px 32px; font-size: 18px; font-weight: bold;
+      border: none; border-radius: 50px; background: #ff4757; color: #fff; cursor: pointer;
+    }
+    #sound-btn {
+      position: fixed; bottom: 24px; right: 24px; z-index: 998;
+      padding: 12px 20px; border-radius: 30px; border: none;
+      background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 15px; display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="start-overlay">
+    <h2>Point Your Camera at the Sticker</h2>
+    <p>Tap below to enable your camera and sound.</p>
+    <button id="start-btn">Tap to Start AR</button>
+  </div>
+
+  <button id="sound-btn">🔊 Sound On</button>
+
+  <a-scene
+    id="ar-scene"
+    mindar-image="imageTargetSrc: ./assets/targets.mind; autoStart: false; uiScanning: yes;"
+    color-space="sRGB"
+    renderer="colorManagement: true, physicallyCorrectLights: true"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false">
+
+    <a-assets id="asset-container"></a-assets>
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+  </a-scene>
+
+  <script>
+    const startOverlay = document.getElementById('start-overlay');
+    const startBtn = document.getElementById('start-btn');
+    const soundBtn = document.getElementById('sound-btn');
+    const sceneEl = document.getElementById('ar-scene');
+    const assetsEl = document.getElementById('asset-container');
+
+    let isMuted = false;
+    const videos = [];
+
+    async function buildAR() {
+      const response = await fetch('./targets.json');
+      const targets = await response.json();
+
+      targets.forEach((item) => {
+        // 1. Create video element (playsinline + muted initially prevents iOS black screen)
+        const video = document.createElement('video');
+        video.id = `vid-${item.id}`;
+        video.src = item.videoSrc;
+        video.setAttribute('preload', 'auto');
+        video.setAttribute('loop', 'true');
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        assetsEl.appendChild(video);
+        videos.push(video);
+
+        // 2. Create MindAR target entity
+        const targetEntity = document.createElement('a-entity');
+        targetEntity.setAttribute('mindar-image-target', `targetIndex: ${item.targetIndex}`);
+
+        // 3. Create video plane sized to match aspect ratio
+        const plane = document.createElement('a-plane');
+        plane.setAttribute('src', `#vid-${item.id}`);
+        plane.setAttribute('position', '0 0 0');
+        plane.setAttribute('width', '1');
+        plane.setAttribute('height', item.aspectRatio || 1);
+        plane.setAttribute('material', 'shader: flat; transparent: true');
+
+        targetEntity.appendChild(plane);
+        sceneEl.appendChild(targetEntity);
+
+        // 4. Play on scan, pause on lost
+        targetEntity.addEventListener('targetFound', () => {
+          video.muted = isMuted;
+          video.play();
+        });
+        targetEntity.addEventListener('targetLost', () => {
+          video.pause();
+        });
+      });
+    }
+
+    startBtn.addEventListener('click', async () => {
+      await buildAR();
+      // Unlock audio context on iOS/Android via user tap
+      videos.forEach((v) => {
+        v.play().then(() => {
+          v.pause();
+          v.currentTime = 0;
+          v.muted = false;
+        }).catch(() => {});
+      });
+
+      startOverlay.style.display = 'none';
+      soundBtn.style.display = 'block';
+      sceneEl.systems['mindar-image-system'].start();
+    });
+
+    soundBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      videos.forEach((v) => (v.muted = isMuted));
+      soundBtn.textContent = isMuted ? '🔇 Sound Off' : '🔊 Sound On';
+    });
+  </script>
+</body>
+</html>
